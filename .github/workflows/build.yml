@@ -1,0 +1,73 @@
+
+name: TV Link - Build APK
+
+on:
+  push:
+    paths:
+      - 'TV_LINK_V*.zip'
+      - 'tv_link_v*.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Find latest ZIP
+        id: project
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          import glob, os, re, sys
+          files = []
+          for path in glob.glob("*.zip"):
+              m = re.fullmatch(r"TV_LINK_V(\d+)\.zip", os.path.basename(path), re.I)
+              if m:
+                  files.append((int(m.group(1)), path))
+          if not files:
+              sys.exit("Nie znaleziono TV_LINK_V1.zip")
+          version, archive = max(files)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"version=V{version}\n")
+              f.write(f"archive={archive}\n")
+          PY
+
+      - name: Unpack ZIP
+        run: |
+          mkdir unpacked
+          unzip -q -o "${{ steps.project.outputs.archive }}" -d unpacked
+          ROOT=$(find unpacked -name settings.gradle -type f -print -quit | xargs -r dirname)
+          test -n "$ROOT"
+          rsync -a --exclude='.github' "$ROOT"/ ./
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build APK
+        run: gradle --no-daemon assembleDebug
+
+      - name: Rename APK
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk \
+            "TV-Link-${{ steps.project.outputs.version }}.apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: TV-Link-${{ steps.project.outputs.version }}-APK
+          path: TV-Link-${{ steps.project.outputs.version }}.apk
